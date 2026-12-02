@@ -236,9 +236,10 @@ export function isInternalProject(project) {
 }
 
 /**
- * The contact block renders for collected projects only. On a project
- * it is always empty (`contacts: []`, `contacts_locked: true`) — the
- * people belong to companies, and the section points there.
+ * The contact block renders for collected projects only. Since v1.6 a
+ * project's `contacts` gathers the people at the companies holding a
+ * role on it (each row adds `company` / `role` / `role_label`). Shown
+ * even when empty — no decision-makers on file is information too.
  */
 export function showContactSection(record) {
   return !isInternalProject(record);
@@ -251,17 +252,21 @@ export function showContactSection(record) {
  *   'masked'    exists, reveal is locked     → phone_masked + reveal button
  *   'revealed'  exists, reveal is open       → the full value
  *
- * Keyed on `has_phone` / `has_email`, NEVER on whether `phone` is
- * present. `contacts_locked: false` is a temporary demo mode; when it
- * closes, `phone` and `email` go back to null on every row and the
- * reveal-credit flow takes over. Built on `has_*`, that day changes
- * nothing here.
+ * Keyed on `has_phone` / `has_email` for existence and on the
+ * payload's `contacts_locked` for reveal (v1.6 — it now reflects the
+ * real reveal state on both the project and the company profile),
+ * NEVER on whether `phone` is present. `has_*: false` means «we don't
+ * have it»; `locked` means «we have it, you haven't opened it» —
+ * different message, different action. The value-presence check is
+ * a fallback only: an unlocked row with a null value still masks.
  *
  * @param {object} contact
  * @param {'phone'|'email'} kind
+ * @param {boolean} [locked]  the payload's `contacts_locked`
  */
-export function contactChannel(contact, kind) {
+export function contactChannel(contact, kind, locked = false) {
   if (!contact?.[`has_${kind}`]) return 'none';
+  if (locked) return 'masked';
   return contact[kind] ? 'revealed' : 'masked';
 }
 

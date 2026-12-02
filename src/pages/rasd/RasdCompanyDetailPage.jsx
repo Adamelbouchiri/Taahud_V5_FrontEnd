@@ -264,6 +264,7 @@ export default function RasdCompanyDetailPage() {
               <Band>
                 <ContactsSection
                   contacts={c.contacts}
+                  locked={c.contacts_locked !== false}
                   subtitle={t('rasd.company.contacts.subtitle')}
                   emptyBody={t('rasd.company.contacts.empty')}
                   t={t}

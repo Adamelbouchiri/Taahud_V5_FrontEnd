@@ -1,30 +1,35 @@
-import React from 'react';
-import { UserRound, Lock, Phone, Mail, Linkedin } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { UserRound, Lock, Phone, Mail, Linkedin, Building2 } from 'lucide-react';
 import Ltr from '../Ltr';
 import { Badge } from '../admin/AdminUI';
 import { RASD_CONFIDENCE_TONE, contactChannel } from '../../config/rasdConstants';
 
 /* ============================================================
- *  ContactsSection — the people at a company (RASD v1.2).
+ *  ContactsSection — people at a company (RASD v1.2) or on a
+ *  project (v1.6).
  *  ----------------------------------------------------------------
- *  Contacts belong to COMPANIES, not projects. A company profile
- *  carries them; a project profile always sends `contacts: []` and
- *  `contacts_locked: true`, so there this renders its empty state
- *  pointing the user at the parties' company pages.
+ *  Contacts belong to COMPANIES. A company profile carries its own;
+ *  since v1.6 a project profile gathers the people at every company
+ *  holding a role on it, each row adding `company` / `role` /
+ *  `role_label`. When rows carry `company` they're grouped by it,
+ *  headed «company · role_label» (role_label arrives localized — no
+ *  role map here). The server dedupes by contact id, so a company in
+ *  two roles shows each person once under its first role; groups key
+ *  on company id, never on `role`.
  *
  *  Every phone and email is drawn from one rule — contactChannel()
- *  keyed on `has_phone` / `has_email`, never on whether `phone` is
- *  present:
+ *  keyed on `has_phone` / `has_email` plus the payload's
+ *  `contacts_locked`, never on whether `phone` is present:
  *
  *    none      «no direct number», no reveal affordance
  *    masked    phone_masked + a reveal button
  *    revealed  the full value
  *
  *  `contacts_locked: false` today is a temporary demo mode. When it
- *  ends, `phone` / `email` return to null on every row and each
- *  channel drops to `masked` on its own — this file doesn't change.
- *  The reveal button is disabled until the reveal-credit endpoint
- *  exists; there's nothing yet for it to call.
+ *  ends (before the first paid subscriber), `phone` / `email` return
+ *  null, `contacts_locked` flips to true and each channel drops to
+ *  `masked` — this file doesn't change. The reveal button is disabled
+ *  until the reveal-credit endpoint exists.
  *
  *  Rows with neither channel (about half of them) are still shown:
  *  a name and a title are market information in their own right.
@@ -33,8 +38,31 @@ import { RASD_CONFIDENCE_TONE, contactChannel } from '../../config/rasdConstants
  *  projects (mirrored in from Taahud's own arena) must never show a
  *  contact section; see showContactSection() in config/rasdConstants.
  * ============================================================ */
-export default function ContactsSection({ contacts, subtitle, emptyBody, t, labels }) {
+export default function ContactsSection({
+  contacts,
+  locked = false,
+  subtitle,
+  emptyBody,
+  onCompany,
+  t,
+  labels,
+}) {
   const list = Array.isArray(contacts) ? contacts : [];
+
+  /* Group by company when the rows say which (project profile).
+     Insertion order is kept — the server lists parties in its order. */
+  const groups = useMemo(() => {
+    if (!list.some((c) => c.company)) return null;
+    const map = new Map();
+    list.forEach((c) => {
+      const key = c.company?.id ?? `none-${c.company?.name ?? ''}`;
+      if (!map.has(key)) {
+        map.set(key, { key, company: c.company, roleLabel: c.role_label, items: [] });
+      }
+      map.get(key).items.push(c);
+    });
+    return [...map.values()];
+  }, [list]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -89,7 +117,7 @@ export default function ContactsSection({ contacts, subtitle, emptyBody, t, labe
               color: 'var(--text-muted)',
             }}
           >
-            <Lock size={16} strokeWidth={1.7} />
+            <UserRound size={16} strokeWidth={1.7} />
           </span>
           <p
             className="m-0"
@@ -98,10 +126,55 @@ export default function ContactsSection({ contacts, subtitle, emptyBody, t, labe
             {emptyBody}
           </p>
         </div>
+      ) : groups ? (
+        <div className="flex flex-col gap-4">
+          {groups.map((g) => (
+            <div key={g.key} className="flex flex-col gap-2">
+              <div
+                className="flex items-center gap-1.5 flex-wrap"
+                style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-ink-soft)' }}
+              >
+                <Building2 size={13} strokeWidth={1.8} style={{ color: 'var(--text-muted)' }} />
+                {g.company?.id != null && onCompany ? (
+                  <button
+                    type="button"
+                    className="lnk"
+                    onClick={() => onCompany(g.company)}
+                    style={{ fontWeight: 600 }}
+                  >
+                    {g.company.name}
+                  </button>
+                ) : (
+                  <span>{g.company?.name || '—'}</span>
+                )}
+                {g.roleLabel && (
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>· {g.roleLabel}</span>
+                )}
+              </div>
+              <ul className="m-0 p-0 flex flex-col gap-2">
+                {g.items.map((contact, i) => (
+                  <ContactRow
+                    key={contact.id ?? i}
+                    contact={contact}
+                    locked={locked}
+                    t={t}
+                    labels={labels}
+                  />
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
       ) : (
         <ul className="m-0 p-0 flex flex-col gap-2">
           {list.map((contact, i) => (
-            <ContactRow key={contact.id ?? i} contact={contact} t={t} labels={labels} />
+            <ContactRow
+              key={contact.id ?? i}
+              contact={contact}
+              locked={locked}
+              t={t}
+              labels={labels}
+            />
           ))}
         </ul>
       )}
@@ -109,7 +182,7 @@ export default function ContactsSection({ contacts, subtitle, emptyBody, t, labe
   );
 }
 
-function ContactRow({ contact, t, labels }) {
+function ContactRow({ contact, locked, t, labels }) {
   return (
     <li
       className="list-none flex items-start gap-3 flex-wrap sm:flex-nowrap"
@@ -148,7 +221,7 @@ function ContactRow({ contact, t, labels }) {
         <div className="flex flex-col gap-1" style={{ marginTop: 8 }}>
           <Channel
             icon={Phone}
-            state={contactChannel(contact, 'phone')}
+            state={contactChannel(contact, 'phone', locked)}
             masked={contact.phone_masked}
             value={contact.phone}
             href={contact.phone ? `tel:${contact.phone}` : undefined}
@@ -157,7 +230,7 @@ function ContactRow({ contact, t, labels }) {
           />
           <Channel
             icon={Mail}
-            state={contactChannel(contact, 'email')}
+            state={contactChannel(contact, 'email', locked)}
             masked={contact.email_masked}
             value={contact.email}
             href={contact.email ? `mailto:${contact.email}` : undefined}

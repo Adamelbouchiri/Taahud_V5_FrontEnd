@@ -11,10 +11,16 @@ import {
   Copy,
   Check,
   Trash2,
+  Radar,
+  CircleSlash,
 } from 'lucide-react';
 import { admin } from '../../services';
 import { useTranslation } from '../../i18n/LanguageContext';
 import IdentifierChip from '../../components/IdentifierChip';
+import RasdTrialGrantModal, {
+  formatTrialDate,
+  isTrialLive,
+} from '../../components/admin/RasdTrialGrantModal';
 import {
   PageHeader,
   Card,
@@ -31,6 +37,13 @@ import {
  *    2. Suspend / Unsuspend  (reason required for suspend)
  *    3. Force verify phone
  *    4. Force password reset → new password shown ONCE
+ *    5. RASD trial grant / revoke (v1.7)
+ *
+ *  RASD TRIAL STATE. The user resource doesn't carry the trial yet, so
+ *  `trial` is read from `user.rasd_trial` ({ rasd_account_id,
+ *  trial_ends_at }) when the BE sends it, and otherwise from the grant
+ *  response in this session. Revoke is keyed by rasd_account_id —
+ *  never the user id.
  *
  *  Each action has its own modal so the admin sees the exact
  *  consequence and reason text before confirming.
@@ -39,8 +52,9 @@ import {
 export default function AdminUserDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const [user, setUser] = useState(null);
+  const [grantedTrial, setGrantedTrial] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -62,6 +76,11 @@ export default function AdminUserDetailPage() {
     specialty: '',
     account_type: '',
   });
+
+  // This session's grant/revoke wins over the loaded value (it's at
+  // least as fresh); see the header note on `user.rasd_trial`.
+  const trial = grantedTrial || user?.rasd_trial || null;
+  const trialLive = isTrialLive(trial);
 
   const load = async () => {
     setLoading(true);
@@ -86,6 +105,7 @@ export default function AdminUserDetailPage() {
   };
 
   useEffect(() => {
+    setGrantedTrial(null);
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -187,6 +207,37 @@ export default function AdminUserDetailPage() {
       // The user row is gone — there's nothing left to reload on this page,
       // so return to the list where the user no longer appears.
       navigate('/admin/users');
+    } catch (err) {
+      setActionError(err.message || t('admin.common.actionError'));
+      setBusy(false);
+    }
+  };
+
+  const handleTrialGranted = (data, message) => {
+    if (data?.rasd_account_id) {
+      setGrantedTrial({
+        rasd_account_id: data.rasd_account_id,
+        trial_ends_at: data.trial_ends_at,
+      });
+    }
+    setOpenModal(null);
+    showToast(message || t('admin.users.detail.rasdTrial.done'));
+    load();
+  };
+
+  const handleRevokeTrial = async () => {
+    const accountId = trial?.rasd_account_id;
+    if (!accountId) return;
+    setBusy(true);
+    setActionError('');
+    try {
+      const res = await admin.rasd.trials.revoke(accountId, reason.trim());
+      setGrantedTrial({ rasd_account_id: accountId, trial_ends_at: null });
+      showToast(res?.message || t('admin.users.detail.rasdTrialRevoke.done'));
+      setBusy(false);
+      setOpenModal(null);
+      setReason('');
+      load();
     } catch (err) {
       setActionError(err.message || t('admin.common.actionError'));
       setBusy(false);
@@ -296,7 +347,15 @@ export default function AdminUserDetailPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
               <Field label={t('admin.users.detail.fields.name')} value={user.name} />
               <Field label={t('admin.users.detail.fields.email')} value={user.email} />
-              <Field label={t('admin.users.detail.fields.phone')} value={user.phone} />
+              <Field
+                label={t('admin.users.detail.fields.phone')}
+                value={
+                  user.phone ? (
+                    // LTR isolate so «+966…» keeps its + on the left in Arabic.
+                    <bdi dir="ltr">{user.phone}</bdi>
+                  ) : null
+                }
+              />
               <Field label={t('admin.users.detail.fields.city')} value={user.city} />
               <Field
                 label={t('admin.users.detail.fields.accountType')}
@@ -320,6 +379,21 @@ export default function AdminUserDetailPage() {
                 label={t('admin.users.detail.fields.createdAt')}
                 value={fmt(user.created_at)}
               />
+              {trial?.trial_ends_at && (
+                <Field
+                  label={t('admin.users.detail.fields.rasdTrial')}
+                  value={
+                    <Badge tone={trialLive ? 'primary' : 'muted'}>
+                      {t(
+                        trialLive
+                          ? 'admin.users.detail.rasdTrial.until'
+                          : 'admin.users.detail.rasdTrial.endedOn',
+                        { date: formatTrialDate(trial.trial_ends_at, lang) }
+                      )}
+                    </Badge>
+                  }
+                />
+              )}
               {isSuspended && (
                 <>
                   <Field
@@ -376,6 +450,19 @@ export default function AdminUserDetailPage() {
                 label={t('admin.users.detail.actions.forceReset')}
                 onClick={() => setOpenModal('forceReset')}
               />
+              <ActionButton
+                icon={Radar}
+                label={t('admin.users.detail.actions.rasdTrial')}
+                onClick={() => setOpenModal('rasdTrial')}
+              />
+              {trialLive && trial?.rasd_account_id && (
+                <ActionButton
+                  icon={CircleSlash}
+                  tone="danger"
+                  label={t('admin.users.detail.actions.rasdTrialRevoke')}
+                  onClick={() => setOpenModal('rasdTrialRevoke')}
+                />
+              )}
               <ActionButton
                 icon={ActivityIcon}
                 label={t('admin.users.detail.actions.viewActivity')}
@@ -564,6 +651,33 @@ export default function AdminUserDetailPage() {
         reasonLabel={t('admin.common.reasonLabel')}
         reasonPlaceholder={t('admin.common.reasonPlaceholder')}
         confirmLabel={t('admin.users.detail.forceDelete.confirm')}
+        cancelLabel={t('admin.common.cancel')}
+        confirmTone="danger"
+        busy={busy}
+        error={actionError}
+      />
+
+      {/* ---------- RASD trial (v1.7) ---------- */}
+      <RasdTrialGrantModal
+        open={openModal === 'rasdTrial'}
+        onClose={closeModal}
+        user={user}
+        currentTrial={trial}
+        onGranted={handleTrialGranted}
+      />
+      <ConfirmDialog
+        open={openModal === 'rasdTrialRevoke'}
+        onClose={closeModal}
+        onConfirm={handleRevokeTrial}
+        title={t('admin.users.detail.rasdTrialRevoke.title')}
+        description={t('admin.users.detail.rasdTrialRevoke.description', {
+          date: formatTrialDate(trial?.trial_ends_at, lang),
+        })}
+        reason={reason}
+        setReason={setReason}
+        reasonLabel={t('admin.common.reasonLabel')}
+        reasonPlaceholder={t('admin.common.reasonPlaceholder')}
+        confirmLabel={t('admin.users.detail.rasdTrialRevoke.confirm')}
         cancelLabel={t('admin.common.cancel')}
         confirmTone="danger"
         busy={busy}

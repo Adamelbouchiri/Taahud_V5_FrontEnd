@@ -312,15 +312,21 @@ export const admin = {
         account_type: filters.account_type,
         suspended: filters.suspended,
         role: filters.role,
+        registered_from: filters.registered_from,
+        registered_to: filters.registered_to,
+        sort: filters.sort,
         per_page: filters.per_page,
         page: filters.page,
       });
       return unwrapPage(await http.get('/admin/users', { params }));
     },
 
-    /** GET /admin/users/export → CSV (BOM-prefixed, streamed).
-     *  Same filters as list() minus role/paging — the BE whitelists
-     *  search / account_type / city / suspended and 422s anything else.
+    /** GET /admin/users/export → CSV (BOM-prefixed, streamed) or PDF.
+     *  Same filters as list() minus role/paging, plus v1.2's
+     *  registered_from / registered_to (both inclusive), sort
+     *  (newest|oldest), limit (1–10,000) and format (csv|pdf).
+     *  PDF is capped at 500 rows — the BE 422s above that with a
+     *  message carrying the count, limit and fix; show it verbatim.
      *
      *  The doc says "just open the URL", but our auth is a Bearer token
      *  in storage, not a cookie, so a bare navigation would 401. We fetch
@@ -334,12 +340,19 @@ export const admin = {
         account_type: filters.account_type,
         city: filters.city,
         suspended: filters.suspended,
+        registered_from: filters.registered_from,
+        registered_to: filters.registered_to,
+        sort: filters.sort,
+        limit: filters.limit,
+        format: filters.format,
       });
       try {
         return await http.get('/admin/users/export', {
           params,
           responseType: 'blob',
-          headers: { Accept: 'text/csv' },
+          headers: {
+            Accept: filters.format === 'pdf' ? 'application/pdf' : 'text/csv',
+          },
         });
       } catch (err) {
         if (err.data instanceof Blob) {
@@ -1367,6 +1380,33 @@ export const admin = {
        *  batch only updated rows). */
       async undo(id) {
         return http.post(`/admin/rasd/imports/${id}/undo`);
+      },
+    },
+
+    /* RASD v1.7 — time-boxed trials, no subscription or invoice. They
+     * expire on their own; there's no job and revoking is optional. */
+    trials: {
+      /**
+       * POST /admin/rasd/trials { user_id, days?, reason } → 201
+       *   { message, data: { rasd_account_id, user_id, name, identifier, trial_ends_at } }
+       *
+       * days 1–90 (BE default 7). A second grant RESETS to N days from
+       * today — it never stacks. Also lifts a RASD-account suspension.
+       * 422 when the user is a member of another company's RASD account:
+       * its message names the alternative and is shown verbatim.
+       */
+      async grant({ userId, days, reason }) {
+        return http.post('/admin/rasd/trials', { user_id: userId, days, reason });
+      },
+
+      /**
+       * DELETE /admin/rasd/trials/:rasd_account_id { reason }
+       *
+       * Keyed by the RASD ACCOUNT id from the grant response — NOT the
+       * user id. Passing a user id revokes some other account's trial.
+       */
+      async revoke(rasdAccountId, reason) {
+        return http.delete(`/admin/rasd/trials/${rasdAccountId}`, { data: { reason } });
       },
     },
   },

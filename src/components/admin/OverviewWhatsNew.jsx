@@ -55,6 +55,16 @@ const TONES = {
   rasd:          { fg: '#0d5538',               bg: 'rgba(13,85,56,0.10)' },
 };
 
+// The oldest-pending banner only shows once the wait is worth a warning —
+// "submitted a minute ago" isn't one (ADMIN_OVERVIEW_CHANGES_v1.1.md).
+const STALE_AFTER_MS = 4 * 60 * 60 * 1000;
+
+function isStale(iso, now) {
+  if (!iso) return false;
+  const then = new Date(iso).getTime();
+  return !Number.isNaN(then) && now - then >= STALE_AFTER_MS;
+}
+
 /** "2 hours ago" / «قبل ساعتين» from an ISO date against `now`. */
 function relTime(iso, now, lang) {
   if (!iso) return '';
@@ -221,7 +231,7 @@ export default function OverviewWhatsNew({ refreshKey = 0 }) {
       </div>
 
       {/* ------- Oldest pending project ------- */}
-      {pending?.waiting_since && (
+      {pending?.count > 0 && isStale(pending.waiting_since, now) && (
         <button
           type="button"
           onClick={() => navigate('/admin/projects?status=pending_review')}
@@ -240,9 +250,10 @@ export default function OverviewWhatsNew({ refreshKey = 0 }) {
         >
           <AlertTriangle size={17} style={{ flexShrink: 0 }} />
           <span className="flex-1">
+            {/* No count here — the card next to it shows it, and the
+                banner is about the delay, not the size (v1.1). */}
             {t('admin.overview.whatsNew.oldestWaiting', {
               ago: ago(pending.waiting_since),
-              count: formatNumber(pending.count, lang),
             })}
           </span>
           <span style={{ fontSize: 12.5, textDecoration: 'underline' }}>
@@ -400,7 +411,7 @@ export default function OverviewWhatsNew({ refreshKey = 0 }) {
 
 /* ---------- card shell ---------- */
 
-function CardHead({ icon: Icon, tone, title, count, queue, extra, lang, t }) {
+function CardHead({ icon: Icon, tone, title, count, queue, extra, hideCount, lang, t }) {
   return (
     <div className="flex items-start justify-between gap-3 mb-3">
       <div className="flex items-center gap-2.5 min-w-0">
@@ -424,18 +435,20 @@ function CardHead({ icon: Icon, tone, title, count, queue, extra, lang, t }) {
           </div>
         </div>
       </div>
-      <div
-        className="font-display flex-shrink-0"
-        style={{
-          fontSize: 26,
-          fontWeight: 700,
-          lineHeight: 1,
-          color: count ? tone.fg : 'var(--text-muted)',
-          fontVariantNumeric: 'tabular-nums',
-        }}
-      >
-        {formatNumber(count ?? 0, lang)}
-      </div>
+      {!hideCount && (
+        <div
+          className="font-display flex-shrink-0"
+          style={{
+            fontSize: 26,
+            fontWeight: 700,
+            lineHeight: 1,
+            color: count ? tone.fg : 'var(--text-muted)',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {formatNumber(count ?? 0, lang)}
+        </div>
+      )}
     </div>
   );
 }
@@ -584,9 +597,12 @@ function ItemRow({ row, onClick }) {
 function RasdCard({ tone, data, loading, lang, t, onOpen }) {
   const { dir } = useTranslation();
   const Chevron = dir === 'rtl' ? ChevronLeft : ChevronRight;
-  const stat = (label, value, strong) => (
+  // Two totals (not window-scoped) each with its window-scoped "new" delta
+  // underneath. v1.1: the card used to label the subscriber count as
+  // "active projects" — subscribers and projects are now separate tiles.
+  const stat = (label, value, newValue, newLabel, strong) => (
     <div
-      className="flex-1"
+      className="flex-1 min-w-0"
       style={{ padding: '14px 12px', borderRadius: 10, background: 'var(--bg-canvas)' }}
     >
       <div
@@ -601,7 +617,19 @@ function RasdCard({ tone, data, loading, lang, t, onOpen }) {
       >
         {formatNumber(value ?? 0, lang)}
       </div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{label}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-ink-soft)', marginTop: 4 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          fontSize: 11.5,
+          marginTop: 6,
+          color: newValue ? tone.fg : 'var(--text-muted)',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {formatNumber(newValue ?? 0, lang)} {newLabel}
+      </div>
     </div>
   );
 
@@ -611,17 +639,28 @@ function RasdCard({ tone, data, loading, lang, t, onOpen }) {
         icon={Radar}
         tone={tone}
         title={t('admin.overview.whatsNew.cards.rasd')}
-        count={data?.new}
+        hideCount
         lang={lang}
         t={t}
       />
       <div className="flex-1">
         {loading ? (
-          <div className="shimmer" style={{ height: 80, borderRadius: 10 }} />
+          <div className="shimmer" style={{ height: 96, borderRadius: 10 }} />
         ) : (
           <div className="flex gap-3">
-            {stat(t('admin.overview.whatsNew.rasdNew'), data?.new, true)}
-            {stat(t('admin.overview.whatsNew.rasdActive'), data?.active)}
+            {stat(
+              t('admin.overview.whatsNew.rasdProjects'),
+              data?.projects_total,
+              data?.projects_new,
+              t('admin.overview.whatsNew.rasdProjectsNew'),
+              true
+            )}
+            {stat(
+              t('admin.overview.whatsNew.rasdSubscribers'),
+              data?.subscribers_active,
+              data?.subscribers_new,
+              t('admin.overview.whatsNew.rasdSubscribersNew')
+            )}
           </div>
         )}
       </div>

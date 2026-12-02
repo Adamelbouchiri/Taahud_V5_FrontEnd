@@ -21,8 +21,8 @@ import http from './http';
  *
  *    user → active RASD membership → RASD account → owner's plan
  *
- *  So a 403 here has four distinct causes (no subscription, no active
- *  membership, suspended account, global kill switch off) and the BE
+ *  So a 403 here has five distinct causes (no account, no entitlement,
+ *  expired trial — v1.7, suspended account, kill switch off) and the BE
  *  names which one in a single Arabic `message`. That message is
  *  rendered VERBATIM — see readAccessDenial() and RasdAccessNotice.
  *
@@ -167,8 +167,9 @@ export const rasd = {
      * roles — that's valid data, not a duplicate row.
      *
      * `contacts` carries people since v1.2 (RasdContactResource). Draw
-     * phone/email from `has_phone` / `has_email`, never from whether
-     * `phone` is set — see contactChannel() in config/rasdConstants.
+     * phone/email from `has_phone` / `has_email` + `contacts_locked`,
+     * never from whether `phone` is set — see contactChannel() in
+     * config/rasdConstants.
      */
     async get(id) {
       return unwrap(await http.get(`/rasd/companies/${id}`));
@@ -192,6 +193,31 @@ export const rasd = {
 export function readAccessDenial(err) {
   if (err?.status !== 403) return null;
   return err?.message || null;
+}
+
+/**
+ * Which of the five RASD 403s a message is (v1.7) — it picks the CTA,
+ * never the text: the message itself is still shown verbatim.
+ *
+ *   'trial_expired'  انتهت فترة تجربة رصد…        → subscribe
+ *   'no_account'     لا يوجد اشتراك رصد…          → product intro
+ *   'inactive'       اشتراك رصد غير مفعَّل…        → contact support
+ *   'suspended'      اشتراك رصد معلَّق…            → contact support
+ *   'disabled'       خدمة رصد متوقفة مؤقتًا         → maintenance, no CTA
+ *   'unknown'        anything else / no message
+ *
+ * Matched on a distinctive fragment rather than the whole string so a
+ * punctuation or diacritic tweak on the BE doesn't drop us to 'unknown'.
+ */
+export function classifyAccessDenial(message) {
+  if (!message) return 'unknown';
+  const m = String(message).replace(/[ً-ْ]/g, ''); // strip tashkeel
+  if (m.includes('تجربة')) return 'trial_expired';
+  if (m.includes('متوقفة')) return 'disabled';
+  if (m.includes('معلق')) return 'suspended';
+  if (m.includes('غير مفع')) return 'inactive';
+  if (m.includes('لا يوجد اشتراك')) return 'no_account';
+  return 'unknown';
 }
 
 /**

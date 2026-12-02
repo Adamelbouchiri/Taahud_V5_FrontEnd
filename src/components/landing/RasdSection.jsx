@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Check, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { usePlansCatalog } from './plansCatalog';
+import { hasToken } from '../../services/session';
 import Field from '../form/Field';
 import SelectField from '../form/SelectField';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -48,6 +51,13 @@ const EMPTY_FORM = { name: '', company: '', phone: '', email: '', sector: '' };
 
 export default function RasdSection() {
   const { t, lang, dir } = useTranslation();
+  const navigate = useNavigate();
+  // The catalog lists ACTIVE plans only, so رصد being in it is its
+  // "active" status (same rule as the pricing page): active → a
+  // «subscribe now» button beside the callback CTA; otherwise the
+  // lead form stays the only way in.
+  const rasdPlan = usePlansCatalog(lang).addon('rasd_addon');
+  const subscribe = () => navigate(hasToken() ? '/subscribe' : '/register');
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
@@ -169,6 +179,27 @@ export default function RasdSection() {
               ))}
             </ul>
 
+            <div className="flex flex-wrap items-center gap-3">
+            {rasdPlan && (
+              <button
+                type="button"
+                onClick={subscribe}
+                className="inline-flex items-center gap-2 rounded-[12px] font-semibold transition-all"
+                style={{
+                  fontSize: 14.5,
+                  padding: '13px 24px',
+                  background: ACCENT,
+                  color: 'white',
+                  border: `1px solid ${ACCENT}`,
+                  boxShadow: `0 6px 14px ${ACCENT}33`,
+                  cursor: 'pointer',
+                }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = ACCENT_DARK)}
+                onMouseLeave={(e) => (e.currentTarget.style.background = ACCENT)}
+              >
+                {t('landing.rasd.subscribeCta')}
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -195,6 +226,7 @@ export default function RasdSection() {
                 style={{ transform: dir === 'rtl' ? 'none' : 'rotate(180deg)' }}
               />
             </button>
+            </div>
           </div>
 
           {/* ---------- Illustrative card + alert ---------- */}

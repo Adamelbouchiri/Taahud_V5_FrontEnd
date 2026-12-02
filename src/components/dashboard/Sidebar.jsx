@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Home,
@@ -23,6 +23,7 @@ import {
   Percent,
   Radar,
   Layers,
+  ChevronDown,
 } from 'lucide-react';
 import Logo from '../Logo';
 import { useUser } from '../../contexts/UserContext';
@@ -140,6 +141,9 @@ const RASD_ITEMS = [
   { to: '/rasd/projects', labelKey: 'rasd.nav.projects', icon: Layers },
   { to: '/rasd/companies', labelKey: 'rasd.nav.companies', icon: Building2 },
 ];
+
+// localStorage key for which sidebar sections the user has folded.
+const NAV_COLLAPSED_KEY = 'taahud.sidebar.collapsed';
 
 const SOON_ITEMS = [
   // Store sits at the top of the Soon group because it's the
@@ -335,6 +339,59 @@ export default function Sidebar({ open, onClose }) {
   // backend-side (see useRasdEnrollment).
   const { enrolled: rasdEnrolled } = useRasdEnrollment();
   const inRasd = pathname === '/rasd' || pathname.startsWith('/rasd/');
+  /* رصد's pages sit in a collapsible list: open by default while
+     inside /rasd (and re-opened on entering it), toggled freely by
+     the chevron row from anywhere else. */
+  const [rasdOpen, setRasdOpen] = useState(inRasd);
+  useEffect(() => {
+    if (inRasd) setRasdOpen(true);
+  }, [inRasd]);
+
+  /* Every section folds from its heading. All start open; what the
+     user collapses is remembered per browser (a convenience only —
+     storage may be unavailable). Navigating into a page re-opens the
+     section that holds it, so the current link is never hidden. */
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(NAV_COLLAPSED_KEY)) || {};
+    } catch {
+      return {};
+    }
+  });
+  const saveCollapsed = (next) => {
+    try {
+      localStorage.setItem(NAV_COLLAPSED_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+    return next;
+  };
+  const toggleGroup = (id) =>
+    setCollapsed((prev) => saveCollapsed({ ...prev, [id]: !prev[id] }));
+  const isGroupOpen = (id) => !collapsed[id];
+
+  const matches = (to, end) => (end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`));
+  const arenaActive = (list) => list.some((a) => matches(`/projects/${a.value}`));
+  const activeGroup = !navReady
+    ? null
+    : items.some((it) => matches(it.to, it.end))
+      ? 'navigation'
+      : arenaActive(productArenas)
+        ? 'products'
+        : arenaActive(arenaGroup)
+          ? 'arenas'
+          : arenaActive(projectArenas)
+            ? 'projects'
+            : soonItems.some((it) => matches(it.to))
+              ? 'soon'
+              : null;
+  useEffect(() => {
+    if (activeGroup) {
+      setCollapsed((prev) =>
+        prev[activeGroup] ? saveCollapsed({ ...prev, [activeGroup]: false }) : prev
+      );
+    }
+  }, [pathname, activeGroup]);
 
   const handleLogout = async () => {
     try {
@@ -503,10 +560,14 @@ export default function Sidebar({ open, onClose }) {
               </div>
             )}
 
-            {navReady && (
-              <GroupHeading first>{t('dashboard.sidebar.navigation')}</GroupHeading>
-            )}
-            <ul className="m-0 p-0 flex flex-col gap-0.5">
+            {navReady && items.length > 0 && (
+              <NavGroup
+                id="navigation"
+                first
+                title={t('dashboard.sidebar.navigation')}
+                open={isGroupOpen('navigation')}
+                onToggle={toggleGroup}
+              >
               {items.map((item) => (
                 <li key={item.to} className="list-none">
                   <NavLink
@@ -525,91 +586,110 @@ export default function Sidebar({ open, onClose }) {
                   </NavLink>
                 </li>
               ))}
-            </ul>
+              </NavGroup>
+            )}
 
-            {/* المنتجات — رصد and التضامن: products sold on their own
-                subscription. رصد is one link; its overview / projects /
-                companies sub-links unfold under it only while the user
-                is inside /rasd. */}
-            {(showRasd || productArenas.length > 0) && (
-              <>
-                <GroupHeading>{t('dashboard.sidebar.products')}</GroupHeading>
-                <ul className="m-0 p-0 flex flex-col gap-0.5">
-                  {showRasd && (
-                    <li className="list-none">
-                      <NavLink
-                        to="/rasd"
-                        onClick={onClose}
-                        className={({ isActive }) =>
-                          `nav-link${isActive ? ' nav-link-active' : ''}`
-                        }
-                      >
-                        <img src={rasdLogo} alt="" className="nav-logo" />
-                        <span className="flex-1 truncate">{t('dashboard.sidebar.rasd')}</span>
-                        {rasdEnrolled && (
-                          <span className="active-pill">{t('dashboard.sidebar.active')}</span>
-                        )}
-                      </NavLink>
-                      {inRasd && (
-                        <ul className="m-0 p-0 mt-0.5 flex flex-col gap-0.5">
-                          {RASD_ITEMS.map((item) => (
-                            <li key={item.to} className="list-none">
-                              <NavLink
-                                to={item.to}
-                                end={item.end}
-                                onClick={onClose}
-                                className={({ isActive }) =>
-                                  `nav-link nav-sublink${isActive ? ' nav-sublink-active' : ''}`
-                                }
-                              >
-                                <item.icon size={15} strokeWidth={1.75} />
-                                <span className="flex-1 truncate">{t(item.labelKey)}</span>
-                              </NavLink>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </li>
+            {/* رصد — on its own right under the main links, outside any
+                section. A collapsible row; its overview / projects /
+                companies links fold under it. */}
+            {showRasd && (
+              <ul className="m-0 p-0 mt-2 flex flex-col gap-0.5">
+                <li className="list-none">
+                  <button
+                    type="button"
+                    onClick={() => setRasdOpen((v) => !v)}
+                    aria-expanded={rasdOpen}
+                    aria-controls="nav-rasd-list"
+                    className={`nav-link w-full text-start${inRasd ? ' nav-link-active' : ''}`}
+                  >
+                    <img src={rasdLogo} alt="" className="nav-logo" />
+                    <span className="flex-1 truncate">{t('dashboard.sidebar.rasd')}</span>
+                    {rasdEnrolled && (
+                      <span className="active-pill">{t('dashboard.sidebar.active')}</span>
+                    )}
+                    <ChevronDown
+                      size={15}
+                      strokeWidth={2}
+                      className={`nav-chevron${rasdOpen ? ' is-open' : ''}`}
+                    />
+                  </button>
+                  {rasdOpen && (
+                    <ul id="nav-rasd-list" className="m-0 p-0 mt-0.5 flex flex-col gap-0.5">
+                      {RASD_ITEMS.map((item) => (
+                        <li key={item.to} className="list-none">
+                          <NavLink
+                            to={item.to}
+                            end={item.end}
+                            onClick={onClose}
+                            className={({ isActive }) =>
+                              `nav-link nav-sublink${isActive ? ' nav-sublink-active' : ''}`
+                            }
+                          >
+                            <item.icon size={15} strokeWidth={1.75} />
+                            <span className="flex-1 truncate">{t(item.labelKey)}</span>
+                          </NavLink>
+                        </li>
+                      ))}
+                    </ul>
                   )}
+                </li>
+              </ul>
+            )}
+
+            {/* المنتجات — التضامن and other products sold on their own
+                subscription (رصد sits alone under the main links). */}
+            {productArenas.length > 0 && (
+              <NavGroup
+                id="products"
+                title={t('dashboard.sidebar.products')}
+                open={isGroupOpen('products')}
+                onToggle={toggleGroup}
+              >
                   {productArenas.map((a) => (
                     <ArenaLink key={a.value} arena={a} t={t} onClose={onClose} />
                   ))}
-                </ul>
-              </>
+              </NavGroup>
             )}
 
             {/* الساحات — ساحة إسناد, the add-on arena for large and
                 financed projects. */}
             {arenaGroup.length > 0 && (
-              <>
-                <GroupHeading>{t('dashboard.sidebar.arenas')}</GroupHeading>
-                <ul className="m-0 p-0 flex flex-col gap-0.5">
+              <NavGroup
+                id="arenas"
+                title={t('dashboard.sidebar.arenas')}
+                open={isGroupOpen('arenas')}
+                onToggle={toggleGroup}
+              >
                   {arenaGroup.map((a) => (
                     <ArenaLink key={a.value} arena={a} t={t} onClose={onClose} />
                   ))}
-                </ul>
-              </>
+              </NavGroup>
             )}
 
             {/* المشاريع — the project listings that come with a plan
                 (تعاهد، أرينا), each per the V5 viewableBy matrix. */}
             {projectArenas.length > 0 && (
-              <>
-                <GroupHeading>{t('dashboard.sidebar.projects')}</GroupHeading>
-                <ul className="m-0 p-0 flex flex-col gap-0.5">
+              <NavGroup
+                id="projects"
+                title={t('dashboard.sidebar.projects')}
+                open={isGroupOpen('projects')}
+                onToggle={toggleGroup}
+              >
                   {projectArenas.map((a) => (
                     <ArenaLink key={a.value} arena={a} t={t} onClose={onClose} />
                   ))}
-                </ul>
-              </>
+              </NavGroup>
             )}
 
             {/* Coming-soon group. Pages exist (each shows a friendly
                 placeholder) but the feature itself is not live yet. */}
             {soonItems.length > 0 && (
-              <>
-                <GroupHeading>{t('dashboard.sidebar.soon')}</GroupHeading>
-                <ul className="m-0 p-0 flex flex-col gap-0.5">
+              <NavGroup
+                id="soon"
+                title={t('dashboard.sidebar.soon')}
+                open={isGroupOpen('soon')}
+                onToggle={toggleGroup}
+              >
                   {soonItems.map((item) => (
                     <li key={item.to} className="list-none">
                       <NavLink
@@ -634,8 +714,7 @@ export default function Sidebar({ open, onClose }) {
                       </NavLink>
                     </li>
                   ))}
-                </ul>
-              </>
+              </NavGroup>
             )}
           </nav>
 
@@ -780,10 +859,27 @@ export default function Sidebar({ open, onClose }) {
           /* Group heading — the gold small-caps label over each
              section (التنقّل، المنتجات، الساحات، المشاريع، قريباً). */
           .nav-group {
-            padding: 0 12px;
-            margin: 24px 0 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            padding: 4px 12px;
+            margin: 20px 0 4px;
             font-size: 12px;
             font-weight: 700;
+            font-family: inherit;
+            text-align: start;
+            color: #b08a3e;
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.15s ease;
+          }
+          .nav-group:hover {
+            background: var(--bg-canvas);
+          }
+          .nav-group .nav-chevron {
             color: #b08a3e;
           }
           .nav-group-first {
@@ -798,7 +894,17 @@ export default function Sidebar({ open, onClose }) {
             flex-shrink: 0;
           }
 
-          /* رصد's pages, unfolded under it while inside /rasd. */
+          /* Disclosure chevron on a collapsible nav row (رصد). */
+          .nav-chevron {
+            flex-shrink: 0;
+            color: var(--text-muted);
+            transition: transform 0.18s ease;
+          }
+          .nav-chevron.is-open {
+            transform: rotate(180deg);
+          }
+
+          /* رصد's pages, in its collapsible list. */
           .nav-sublink {
             padding: 7px 14px;
             padding-inline-start: 40px;
@@ -841,8 +947,33 @@ export default function Sidebar({ open, onClose }) {
   );
 }
 
-function GroupHeading({ first, children }) {
-  return <div className={`nav-group${first ? ' nav-group-first' : ''}`}>{children}</div>;
+/* One collapsible sidebar section: the gold heading is the toggle,
+   the links fold beneath it. */
+function NavGroup({ id, title, first, open, onToggle, children }) {
+  const listId = `nav-group-${id}`;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => onToggle(id)}
+        aria-expanded={open}
+        aria-controls={listId}
+        className={`nav-group${first ? ' nav-group-first' : ''}`}
+      >
+        <span className="flex-1 truncate">{title}</span>
+        <ChevronDown
+          size={14}
+          strokeWidth={2.2}
+          className={`nav-chevron${open ? ' is-open' : ''}`}
+        />
+      </button>
+      {open && (
+        <ul id={listId} className="m-0 p-0 flex flex-col gap-0.5">
+          {children}
+        </ul>
+      )}
+    </>
+  );
 }
 
 /* One arena's browse link. Icons take the link's own ink color, like

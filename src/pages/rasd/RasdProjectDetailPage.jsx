@@ -313,15 +313,17 @@ function ProjectProfile({ project: p, t, lang, labels, navigate }) {
               roleLabel={labels.role}
             />
           </Band>
-          {/* Always empty on a project — people belong to companies, so
-              the empty state points at the parties. Absent entirely for
-              internal projects. */}
+          {/* v1.6 — the people at the companies on this project,
+              grouped by company. Kept (with an empty state) when there
+              are none; absent entirely for internal projects. */}
           {showContactSection(p) && (
             <Band>
               <ContactsSection
                 contacts={p.contacts}
+                locked={p.contacts_locked !== false}
                 subtitle={t('rasd.project.contacts.subtitle')}
-                emptyBody={t('rasd.project.contacts.onCompanies')}
+                emptyBody={t('rasd.project.contacts.empty')}
+                onCompany={(company) => navigate(`/rasd/companies/${company.id}`)}
                 t={t}
                 labels={labels}
               />

@@ -242,15 +242,15 @@ function FeaturePanels({ role, tier, catalog, t, soon }) {
   );
 }
 
-/* «إضافات وخدمات مستقلة»: رصد (backend price; register interest, plus
-   subscribe when the catalog returns the plan), ساحة إسناد (an add-on to a plan) and تضامن (bought
+/* «إضافات وخدمات مستقلة»: رصد (backend price; «subscribe» when the
+   catalog returns the plan, «register interest» otherwise), ساحة إسناد (an add-on to a plan) and تضامن (bought
    on its own), then the refund guarantee. Add-on prices come from the
    catalog's `addons`, with the list prices as fallback. */
 function AddonsSection({ catalog, lang, t, onNavigate, onStart }) {
   const price = (code) => formatPrice(catalog.addon(code)?.price ?? ADDON_FALLBACK_PRICES[code], lang);
-  // رصد: price straight from the catalog. "Register interest" is always
-  // offered; "subscribe" sits beside it only when the catalog returned
-  // the plan (the catalog lists active plans only).
+  // رصد: price straight from the catalog. The catalog lists ACTIVE plans
+  // only, so the plan being there is its "active" status: active →
+  // "subscribe now", not returned (inactive) → "register interest".
   const rasd = catalog.addon('rasd_addon');
   const rasdBundled = catalog.addon('rasd_addon_bundled');
   const cards = [
@@ -312,18 +312,19 @@ function AddonsSection({ catalog, lang, t, onNavigate, onStart }) {
                 )}
               </div>
               <div className="pr-ad-btns">
-                {rasd && (
+                {rasd ? (
                   <button type="button" className="pr-ad-btn" onClick={onStart}>
                     {t('pricing.products.rows.rasd.subscribeCta')}
                   </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="pr-ad-btn"
+                    onClick={() => onNavigate(RASD_CTA_ROUTE)}
+                  >
+                    {t('pricing.products.rows.rasd.cta')}
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className={`pr-ad-btn${rasd ? ' ghost' : ''}`}
-                  onClick={() => onNavigate(RASD_CTA_ROUTE)}
-                >
-                  {t('pricing.products.rows.rasd.cta')}
-                </button>
               </div>
             </div>
           </article>
