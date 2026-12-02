@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Check, ArrowLeft, CheckCircle2 } from 'lucide-react';
 import { usePlansCatalog } from './plansCatalog';
 import { hasToken } from '../../services/session';
+import useRasdEnrollment from '../../hooks/useRasdEnrollment';
 import Field from '../form/Field';
 import SelectField from '../form/SelectField';
 import { useTranslation } from '../../i18n/LanguageContext';
@@ -57,7 +58,8 @@ export default function RasdSection() {
   // «subscribe now» button beside the callback CTA; otherwise the
   // lead form stays the only way in.
   const rasdPlan = usePlansCatalog(lang).addon('rasd_addon');
-  const subscribe = () => navigate(hasToken() ? '/subscribe' : '/register');
+  const signedIn = hasToken();
+  const subscribe = () => navigate(signedIn ? '/subscribe' : '/register');
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
@@ -180,26 +182,12 @@ export default function RasdSection() {
             </ul>
 
             <div className="flex flex-wrap items-center gap-3">
-            {rasdPlan && (
-              <button
-                type="button"
-                onClick={subscribe}
-                className="inline-flex items-center gap-2 rounded-[12px] font-semibold transition-all"
-                style={{
-                  fontSize: 14.5,
-                  padding: '13px 24px',
-                  background: ACCENT,
-                  color: 'white',
-                  border: `1px solid ${ACCENT}`,
-                  boxShadow: `0 6px 14px ${ACCENT}33`,
-                  cursor: 'pointer',
-                }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = ACCENT_DARK)}
-                onMouseLeave={(e) => (e.currentTarget.style.background = ACCENT)}
-              >
-                {t('landing.rasd.subscribeCta')}
-              </button>
-            )}
+            {rasdPlan &&
+              (signedIn ? (
+                <SubscribeUnlessEnrolled onClick={subscribe} t={t} />
+              ) : (
+                <SubscribeButton onClick={subscribe} t={t} />
+              ))}
             <button
               type="button"
               onClick={() =>
@@ -429,6 +417,39 @@ export default function RasdSection() {
       `}</style>
     </section>
   );
+}
+
+function SubscribeButton({ onClick, t }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-2 rounded-[12px] font-semibold transition-all"
+      style={{
+        fontSize: 14.5,
+        padding: '13px 24px',
+        background: ACCENT,
+        color: 'white',
+        border: `1px solid ${ACCENT}`,
+        boxShadow: `0 6px 14px ${ACCENT}33`,
+        cursor: 'pointer',
+      }}
+      onMouseEnter={(e) => (e.currentTarget.style.background = ACCENT_DARK)}
+      onMouseLeave={(e) => (e.currentTarget.style.background = ACCENT)}
+    >
+      {t('landing.rasd.subscribeCta')}
+    </button>
+  );
+}
+
+/* Signed-in only — useRasdEnrollment reads /me/features and
+   /subscriptions/me, which a guest can't call. Hidden while the check
+   is in flight so an enrolled user never sees it flash, and hidden for
+   good once they already have رصد. */
+function SubscribeUnlessEnrolled({ onClick, t }) {
+  const { enrolled, loading } = useRasdEnrollment();
+  if (loading || enrolled) return null;
+  return <SubscribeButton onClick={onClick} t={t} />;
 }
 
 /* The illustration. Fixed light colours on purpose — it's a picture
